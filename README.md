@@ -90,7 +90,7 @@ This project includes a dev container for easy setup and a build script for  dev
    ./scripts/build.sh
 
    # Start the server
-   cd backend && python src/app.py
+   cd backend && python -m uvicorn src.app:app --reload
    ```
 
 Visit `http://localhost:8000` to start training!
@@ -112,7 +112,7 @@ The application leverages multiple Azure AI services to deliver real-time voice-
   - Speech Services for post-conversation pronunciation and fluency assessment
   - Optional AI Agent Service
 - **React + Fluent UI** - Modern web interface
-- **Python Flask** - Backend API and WebSocket communication
+- **FastAPI** - Modern async backend API and WebSocket communication
 
 **Conversation Flow:** User speech → Voice Live API → GPT-4o processing → AI agent response → Performance analysis → Detailed feedback
 

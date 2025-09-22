@@ -126,18 +126,13 @@ class TestVoiceProxyHandler:
         """Test sending a message to WebSocket."""
         handler = VoiceProxyHandler(Mock())
 
-        # Mock WebSocket with executor
-        mock_ws = Mock()
+        # Mock ASGI WebSocket with async send_text
+        mock_ws = AsyncMock()
 
-        with patch("asyncio.get_event_loop") as mock_loop:
-            mock_loop.return_value.run_in_executor = AsyncMock(return_value=None)
+        message = {"type": "test", "data": "test data"}
+        await handler._send_message(mock_ws, message)
 
-            message = {"type": "test", "data": "test data"}
-            await handler._send_message(mock_ws, message)
-
-            # Verify executor was called with correct arguments
-            mock_loop.return_value.run_in_executor.assert_called_once()
-            args = mock_loop.return_value.run_in_executor.call_args[0]
-            assert args[0] is None  # executor
-            assert args[1] == mock_ws.send  # function
-            assert json.loads(args[2]) == message  # message
+        # Verify the websocket's send_text was awaited with JSON payload
+        mock_ws.send_text.assert_awaited_once()
+        sent_payload = json.loads(mock_ws.send_text.call_args[0][0])
+        assert sent_payload == message

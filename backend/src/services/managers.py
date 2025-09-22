@@ -12,8 +12,14 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import yaml
-from azure.ai.projects import AIProjectClient
-from azure.identity import DefaultAzureCredential
+try:
+    from azure.ai.projects import AIProjectClient
+except Exception:
+    AIProjectClient = None  # type: ignore
+try:
+    from azure.identity import DefaultAzureCredential
+except Exception:
+    DefaultAzureCredential = None  # type: ignore
 
 from src.config import config
 from src.services.graph_scenario_generator import GraphScenarioGenerator
@@ -163,7 +169,7 @@ CRITICAL INTERACTION GUIDELINES:
     def __init__(self):
         """Initialize the agent manager."""
         self.agents: Dict[str, Dict[str, Any]] = {}
-        self.credential = DefaultAzureCredential()
+        self.credential = DefaultAzureCredential() if DefaultAzureCredential else None
         self.use_azure_ai_agents = config["use_azure_ai_agents"]
         self.project_client = self._initialize_project_client()
         self._log_initialization_status()
@@ -178,6 +184,10 @@ CRITICAL INTERACTION GUIDELINES:
     def _initialize_project_client(self) -> Optional[AIProjectClient]:
         """Initialize the Azure AI Project client."""
         try:
+            if not AIProjectClient:
+                logger.warning("Azure AI Project client not available in this environment")
+                return None
+
             project_endpoint = config["project_endpoint"]
             if not project_endpoint:
                 logger.warning("PROJECT_ENDPOINT not configured - falling back to instruction-based approach")

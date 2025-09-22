@@ -9,7 +9,7 @@ on:
 jobs:
   python-test:
     runs-on: ubuntu-latest
-    
+
     strategy:
       matrix:
         python-version: ['3.11', '3.12']
@@ -41,6 +41,19 @@ jobs:
         echo "Checking black formatting..."
         black . --check --config pyproject.toml
 
+    - name: Smoke test FastAPI app
+      working-directory: ./backend
+      run: |
+        echo "Starting FastAPI app (uvicorn) for smoke test..."
+        python -m pip install --no-cache-dir uvicorn
+        python -m uvicorn src.app:app --host 127.0.0.1 --port 8000 &
+        UVICORN_PID=$!
+        # wait for the server to start
+        sleep 3
+        curl -f http://127.0.0.1:8000/api/config
+        echo "Smoke test OK, stopping uvicorn ($UVICORN_PID)"
+        kill $UVICORN_PID || true
+
     - name: Run Python tests
       working-directory: ./backend
       env:
@@ -50,7 +63,7 @@ jobs:
 
   frontend-test:
     runs-on: ubuntu-latest
-    
+
     strategy:
       matrix:
         node-version: [20, 22]

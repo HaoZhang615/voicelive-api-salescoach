@@ -2,17 +2,14 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Python: Flask App (app.py)",
+            "name": "Python: Main Application (FastAPI)",
             "type": "debugpy",
             "request": "launch",
-            "program": "${workspaceFolder}/backend/src/app.py",
+            "module": "uvicorn",
+            "args": ["src.app:app", "--reload", "--host", "127.0.0.1", "--port", "8000"],
             "python": "${workspaceFolder}/backend/.venv/bin/python",
             "console": "integratedTerminal",
             "justMyCode": true,
-            "env": {
-                "FLASK_ENV": "development"
-            },
-            "args": [],
             "cwd": "${workspaceFolder}/backend/src",
             "envFile": "${workspaceFolder}/backend/.env"
         }

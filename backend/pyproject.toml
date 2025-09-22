@@ -60,3 +60,26 @@ lint.ignore = [
 
 [tool.ruff.format]
 indent-style = "space"
+
+[project]
+name = "voicelive-api-salescoach-backend"
+version = "0.0.0"
+description = "Backend for VoiceLive API / Sales Coach demo (FastAPI)"
+dependencies = [
+  "fastapi>=0.95.0",
+  "uvicorn[standard]>=0.22.0",
+  "azure-ai-projects>=1.0.0",
+  "azure-cognitiveservices-speech==1.45.0",
+  "azure-identity>=1.15.0",
+  "openai==1.102.0",
+  "python-dotenv==1.1.1",
+  "pyyaml==6.0.2",
+  "websockets==15.0.1",
+  "pytest-asyncio>=1.2.0",
+]
+
+[project.optional-dependencies]
+test = [
+  "pytest",
+  "pytest-asyncio",
+]

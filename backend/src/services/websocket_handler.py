@@ -11,7 +11,7 @@ import logging
 import uuid
 from typing import Any, Dict, Optional
 
-import simple_websocket.ws  # pyright: ignore[reportMissingTypeStubs]
+from fastapi import WebSocket
 import websockets
 import websockets.asyncio.client
 
@@ -56,12 +56,42 @@ class VoiceProxyHandler:
         """
         self.agent_manager = agent_manager
 
-    async def handle_connection(self, client_ws: simple_websocket.ws.Server) -> None:
+    async def _client_receive(self, client_ws: WebSocket) -> Optional[Any]:
+        """Receive a message from a Starlette/FastAPI WebSocket.
+
+        Returns either a text str or bytes, or None when the client disconnects.
+        """
+        try:
+            msg = await client_ws.receive()
+            if msg is None:
+                return None
+            if msg.get("type") == "websocket.disconnect":
+                return None
+            if "text" in msg:
+                return msg["text"]
+            if "bytes" in msg:
+                return msg["bytes"]
+            return None
+        except Exception:
+            return None
+
+    async def _client_send(self, client_ws: WebSocket, message: Any) -> None:
+        """Send a message to a Starlette/FastAPI WebSocket (text or bytes)."""
+        try:
+            if isinstance(message, (bytes, bytearray)):
+                await client_ws.send_bytes(message)
+            else:
+                await client_ws.send_text(message)
+        except Exception:
+            # Best-effort: ignore errors from disconnected clients
+            pass
+
+    async def handle_connection(self, client_ws: WebSocket) -> None:
         """
         Handle a WebSocket connection from a client.
 
         Args:
-            client_ws: The client WebSocket connection
+            client_ws: The Starlette/FastAPI WebSocket connection.
         """
 
         azure_ws = None
@@ -90,15 +120,18 @@ class VoiceProxyHandler:
             if azure_ws:
                 await azure_ws.close()
 
-    async def _get_agent_id_from_client(self, client_ws: simple_websocket.ws.Server) -> Optional[str]:
+    async def _get_agent_id_from_client(self, client_ws: WebSocket) -> Optional[str]:
         """Get agent ID from initial client message."""
 
         try:
-            first_message: str | None = await asyncio.get_event_loop().run_in_executor(
-                None,
-                client_ws.receive,  # pyright: ignore[reportUnknownArgumentType,reportUnknownMemberType]
-            )
+            first_message = await self._client_receive(client_ws)
             if first_message:
+                # When receiving bytes, attempt to decode as utf-8 text
+                if isinstance(first_message, (bytes, bytearray)):
+                    try:
+                        first_message = first_message.decode("utf-8")
+                    except Exception:
+                        return None
                 msg = json.loads(first_message)
                 if msg.get("type") == "session.update":
                     return msg.get("session", {}).get("agent_id")
@@ -205,7 +238,7 @@ class VoiceProxyHandler:
 
     async def _handle_message_forwarding(
         self,
-        client_ws: simple_websocket.ws.Server,
+        client_ws: WebSocket,
         azure_ws: websockets.asyncio.client.ClientConnection,
     ) -> None:
         """Handle bidirectional message forwarding."""
@@ -221,16 +254,13 @@ class VoiceProxyHandler:
 
     async def _forward_client_to_azure(
         self,
-        client_ws: simple_websocket.ws.Server,
+        client_ws: WebSocket,
         azure_ws: websockets.asyncio.client.ClientConnection,
     ) -> None:
         """Forward messages from client to Azure."""
         try:
             while True:
-                message: Optional[Any] = await asyncio.get_event_loop().run_in_executor(
-                    None,
-                    client_ws.receive,  # pyright: ignore[reportUnknownArgumentType,reportUnknownMemberType]
-                )
+                message: Optional[Any] = await self._client_receive(client_ws)
                 if message is None:
                     break
                 logger.debug("Client->Azure: %s", message[:LOG_MESSAGE_MAX_LENGTH])
@@ -241,31 +271,24 @@ class VoiceProxyHandler:
     async def _forward_azure_to_client(
         self,
         azure_ws: websockets.asyncio.client.ClientConnection,
-        client_ws: simple_websocket.ws.Server,
+        client_ws: WebSocket,
     ) -> None:
         """Forward messages from Azure to client."""
         try:
             async for message in azure_ws:
                 logger.debug("Azure->Client: %s", message[:LOG_MESSAGE_MAX_LENGTH])
-                await asyncio.get_event_loop().run_in_executor(
-                    None,
-                    client_ws.send,  # pyright: ignore[reportUnknownArgumentType,reportUnknownMemberType]
-                    message,
-                )
+                # Send message to ASGI WebSocket client
+                await self._client_send(client_ws, message)
         except Exception:
             logger.debug("Client connection closed during forwarding")
 
-    async def _send_message(self, ws: simple_websocket.ws.Server, message: Dict[str, str | Dict[str, str]]) -> None:
-        """Send a JSON message to a WebSocket."""
+    async def _send_message(self, ws: WebSocket, message: Dict[str, str | Dict[str, str]]) -> None:
+        """Send a JSON message to an ASGI WebSocket client."""
         try:
-            await asyncio.get_event_loop().run_in_executor(
-                None,
-                ws.send,  # pyright: ignore[reportUnknownArgumentType,reportUnknownMemberType]
-                json.dumps(message),
-            )
+            await ws.send_text(json.dumps(message))
         except Exception:
             pass
 
-    async def _send_error(self, ws: simple_websocket.ws.Server, error_message: str) -> None:
-        """Send an error message to a WebSocket."""
+    async def _send_error(self, ws: WebSocket, error_message: str) -> None:
+        """Send an error message to an ASGI WebSocket client."""
         await self._send_message(ws, {"type": "error", "error": {"message": error_message}})

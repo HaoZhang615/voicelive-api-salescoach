@@ -1,49 +1,41 @@
-"""Tests for the Flask application endpoints."""
+"""Tests for the FastAPI application endpoints."""
 
-import json
 from unittest.mock import patch
 
-import pytest
-from flask.testing import FlaskClient
+from fastapi.testclient import TestClient
+from starlette.responses import Response
 
 from src.app import app
 
 
-class TestFlaskApp:
-    """Test cases for Flask application endpoints."""
+class TestFastAPIApp:
+    """Test cases for FastAPI application endpoints."""
 
     def setup_method(self):
         """Set up test fixtures."""
-        app.config["TESTING"] = True
-        self.client: FlaskClient = app.test_client()  # pylint: disable=attribute-defined-outside-init
+        self.client = TestClient(app)
 
     def test_index_route(self):
         """Test the index route serves index.html."""
-        with patch("src.app.send_from_directory") as mock_send:
-            mock_send.return_value = "index.html content"
-
-            response = self.client.get("/")
-
-            assert response.status_code == 200
-            mock_send.assert_called_once_with(app.static_folder, "index.html")
+        with patch("pathlib.Path.exists", return_value=True):
+            with patch("src.app.FileResponse") as mock_file:
+                mock_file.return_value = Response(content="index.html content", media_type="text/html")
+                response = self.client.get("/")
+                assert response.status_code == 200
+                mock_file.assert_called_once()
 
     def test_index_route_no_static_folder(self):
         """Test index route behavior when static folder is None."""
-        original_static_folder = app.static_folder
-        app.static_folder = None
-
-        with pytest.raises(SystemExit):
-            self.client.get("/")
-
-        # Restore original static folder
-        app.static_folder = original_static_folder
+        # When the index file is missing, return a 500 error from FastAPI app
+        with patch("pathlib.Path.exists", return_value=False):
+            response = self.client.get("/")
+            assert response.status_code == 500
 
     def test_get_config_route(self):
         """Test the /api/config endpoint."""
         response = self.client.get("/api/config")
-
         assert response.status_code == 200
-        data = json.loads(response.data)
+        data = response.json()
         assert data["proxy_enabled"] is True
         assert data["ws_endpoint"] == "/ws/voice"
 
@@ -57,9 +49,8 @@ class TestFlaskApp:
         mock_scenario_manager.list_scenarios.return_value = mock_scenarios
 
         response = self.client.get("/api/scenarios")
-
         assert response.status_code == 200
-        data = json.loads(response.data)
+        data = response.json()
         assert data == mock_scenarios
         mock_scenario_manager.list_scenarios.assert_called_once()
 
@@ -70,9 +61,8 @@ class TestFlaskApp:
         mock_scenario_manager.get_scenario.return_value = mock_scenario
 
         response = self.client.get("/api/scenarios/test-scenario")
-
         assert response.status_code == 200
-        data = json.loads(response.data)
+        data = response.json()
         assert data == mock_scenario
         mock_scenario_manager.get_scenario.assert_called_once_with("test-scenario")
 
@@ -82,9 +72,8 @@ class TestFlaskApp:
         mock_scenario_manager.get_scenario.return_value = None
 
         response = self.client.get("/api/scenarios/nonexistent")
-
         assert response.status_code == 404
-        data = json.loads(response.data)
+        data = response.json()
         assert data["error"] == "Scenario not found"
 
     @patch("src.app.agent_manager")
@@ -99,9 +88,8 @@ class TestFlaskApp:
             "/api/agents/create",
             json={"scenario_id": "test-scenario"},
         )
-
         assert response.status_code == 200
-        data = json.loads(response.data)
+        data = response.json()
         assert data["agent_id"] == "agent-123"
         assert data["scenario_id"] == "test-scenario"
         mock_agent_manager.create_agent.assert_called_once_with("test-scenario", mock_scenario)
@@ -112,9 +100,8 @@ class TestFlaskApp:
             "/api/agents/create",
             json={},
         )
-
         assert response.status_code == 400
-        data = json.loads(response.data)
+        data = response.json()
         assert data["error"] == "scenario_id is required"
 
     @patch("src.app.scenario_manager")
@@ -128,9 +115,8 @@ class TestFlaskApp:
             "/api/agents/create",
             json={"scenario_id": "nonexistent"},
         )
-
         assert response.status_code == 404
-        data = json.loads(response.data)
+        data = response.json()
         assert data["error"] == "Scenario not found"
 
     @patch("src.app.agent_manager")
@@ -145,9 +131,8 @@ class TestFlaskApp:
             "/api/agents/create",
             json={"scenario_id": "test-scenario"},
         )
-
         assert response.status_code == 500
-        data = json.loads(response.data)
+        data = response.json()
         assert data["error"] == "Creation failed"
 
     @patch("src.app.agent_manager")
@@ -156,9 +141,8 @@ class TestFlaskApp:
         mock_agent_manager.delete_agent.return_value = None
 
         response = self.client.delete("/api/agents/agent-123")
-
         assert response.status_code == 200
-        data = json.loads(response.data)
+        data = response.json()
         assert data["success"] is True
         mock_agent_manager.delete_agent.assert_called_once_with("agent-123")
 
@@ -168,9 +152,8 @@ class TestFlaskApp:
         mock_agent_manager.delete_agent.side_effect = Exception("Deletion failed")
 
         response = self.client.delete("/api/agents/agent-123")
-
         assert response.status_code == 500
-        data = json.loads(response.data)
+        data = response.json()
         assert data["error"] == "Deletion failed"
 
     def test_analyze_conversation_success(self):
@@ -185,7 +168,6 @@ class TestFlaskApp:
                 "reference_text": "Hello, how are you?",
             },
         )
-
         # The response might be 200 or 500 depending on analysis function
         # but it should not be 400 (bad request) since we provided required fields
         assert response.status_code != 400
@@ -197,9 +179,8 @@ class TestFlaskApp:
             "/api/analyze",
             json={"transcript": "Hello"},
         )
-
         assert response.status_code == 400
-        data = json.loads(response.data)
+        data = response.json()
         assert data["error"] == "scenario_id and transcript are required"
 
         # Missing transcript
@@ -207,20 +188,18 @@ class TestFlaskApp:
             "/api/analyze",
             json={"scenario_id": "test"},
         )
-
         assert response.status_code == 400
-        data = json.loads(response.data)
+        data = response.json()
         assert data["error"] == "scenario_id and transcript are required"
 
     def test_audio_processor_route(self):
         """Test the audio processor route."""
-        with patch("src.app.send_from_directory") as mock_send:
-            mock_send.return_value = "audio-processor.js content"
-
-            response = self.client.get("/audio-processor.js")
-
-            assert response.status_code == 200
-            mock_send.assert_called_once_with("static", "audio-processor.js")
+        with patch("pathlib.Path.exists", return_value=True):
+            with patch("src.app.FileResponse") as mock_file:
+                mock_file.return_value = Response(content="audio-processor.js content", media_type="application/javascript")
+                response = self.client.get("/audio-processor.js")
+                assert response.status_code == 200
+                mock_file.assert_called_once()
 
     def test_perform_conversation_analysis_success(self):
         """Test the _perform_conversation_analysis function exists and can be imported."""

@@ -4,17 +4,17 @@
  *--------------------------------------------------------------------------------------------*/
 
 import {
+  Button,
   Card,
   CardHeader,
+  Spinner,
   Text,
   makeStyles,
   tokens,
-  Button,
-  Spinner,
 } from '@fluentui/react-components'
-import { Scenario } from '../types'
 import { useState } from 'react'
 import { api } from '../services/api'
+import { Scenario } from '../types'
 
 const useStyles = makeStyles({
   container: {
@@ -85,6 +85,7 @@ export function ScenarioList({
 }: Props) {
   const styles = useStyles()
   const [loadingGraph, setLoadingGraph] = useState(false)
+  const [loadingScenarioId, setLoadingScenarioId] = useState<string | null>(null)
   const [generatedScenario, setGeneratedScenario] = useState<Scenario | null>(
     null
   )
@@ -92,12 +93,15 @@ export function ScenarioList({
   const handleScenarioClick = async (scenario: Scenario) => {
     if (scenario.is_graph_scenario && !scenario.generated_from_graph) {
       setLoadingGraph(true)
+      setLoadingScenarioId(scenario.id)
       try {
         const generated = await api.generateGraphScenario()
         const personalizedScenario = {
           ...generated,
           name: 'Personalized Scenario',
           description: generated.description.split('.')[0] + '.',
+          is_graph_scenario: true,
+          generated_from_graph: true,
         }
         setGeneratedScenario(personalizedScenario)
         onScenarioGenerated?.(personalizedScenario)
@@ -106,6 +110,7 @@ export function ScenarioList({
         console.error('Failed to generate Graph scenario:', error)
       } finally {
         setLoadingGraph(false)
+        setLoadingScenarioId(null)
       }
     } else {
       onSelect(scenario.id)
@@ -125,10 +130,7 @@ export function ScenarioList({
       <div className={styles.cardsGrid}>
         {allScenarios.map(scenario => {
           const isSelected = selectedScenario === scenario.id
-          const isGraphLoading =
-            scenario.is_graph_scenario &&
-            loadingGraph &&
-            !scenario.generated_from_graph
+          const isGraphLoading = loadingScenarioId === scenario.id
 
           if (isGraphLoading) {
             return (

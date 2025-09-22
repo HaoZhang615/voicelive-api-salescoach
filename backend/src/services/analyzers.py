@@ -5,6 +5,8 @@
 
 """Analysis components for conversation and pronunciation assessment."""
 
+from __future__ import annotations
+
 import asyncio
 import base64
 import io
@@ -14,7 +16,11 @@ import wave
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-import azure.cognitiveservices.speech as speechsdk  # pyright: ignore[reportMissingTypeStubs]
+try:
+    import azure.cognitiveservices.speech as speechsdk  # pyright: ignore[reportMissingTypeStubs]
+except Exception:
+    speechsdk = None  # type: ignore
+
 import yaml
 from openai import AzureOpenAI
 
@@ -193,13 +199,12 @@ class ConversationAnalyzer:
         try:
             evaluation_prompt = self._build_evaluation_prompt(scenario, transcript)
 
-            completion = await asyncio.get_event_loop().run_in_executor(
-                None,
+            completion = await asyncio.to_thread(
                 lambda: openai_client.chat.completions.create(
                     model=config["model_deployment_name"],
                     messages=self._build_evaluation_messages(evaluation_prompt),  # pyright: ignore[reportArgumentType]
                     response_format=self._get_response_format(),  # pyright: ignore[reportArgumentType]
-                ),
+                )
             )
 
             if completion.choices[0].message.content:
@@ -340,13 +345,13 @@ class PronunciationAssessor:
         logger.info("Speech key configured: %s", "Yes" if self.speech_key else "No")
         logger.info("Speech region: %s", self.speech_region)
 
-    def _create_speech_config(self) -> speechsdk.SpeechConfig:
+    def _create_speech_config(self) -> Any:
         """Create speech configuration."""
         speech_config = speechsdk.SpeechConfig(subscription=self.speech_key, region=self.speech_region)
         speech_config.speech_recognition_language = config["azure_speech_language"]
         return speech_config
 
-    def _create_pronunciation_config(self, reference_text: Optional[str]) -> speechsdk.PronunciationAssessmentConfig:
+    def _create_pronunciation_config(self, reference_text: Optional[str]) -> Any:
         """Create pronunciation assessment configuration."""
         pronunciation_config = speechsdk.PronunciationAssessmentConfig(
             reference_text=reference_text or "",
@@ -357,7 +362,7 @@ class PronunciationAssessor:
         pronunciation_config.enable_prosody_assessment()
         return pronunciation_config
 
-    def _create_audio_config(self, wav_audio: bytes) -> speechsdk.audio.AudioConfig:
+    def _create_audio_config(self, wav_audio: bytes) -> Any:
         """Create audio configuration from WAV data."""
         audio_format = speechsdk.audio.AudioStreamFormat(
             samples_per_second=AUDIO_SAMPLE_RATE,
@@ -374,8 +379,8 @@ class PronunciationAssessor:
 
     def _build_assessment_result(
         self,
-        pronunciation_result: speechsdk.PronunciationAssessmentResult,
-        result: speechsdk.SpeechRecognitionResult,
+        pronunciation_result: Any,
+        result: Any,
     ) -> Dict[str, Any]:
         """Build the final assessment result."""
         return {
@@ -451,7 +456,7 @@ class PronunciationAssessor:
         )
         pronunciation_config.apply_to(speech_recognizer)
 
-        result = await asyncio.get_event_loop().run_in_executor(None, speech_recognizer.recognize_once)
+        result = await asyncio.to_thread(speech_recognizer.recognize_once)
 
         pronunciation_result = speechsdk.PronunciationAssessmentResult(result)
         return self._build_assessment_result(pronunciation_result, result)
@@ -459,12 +464,14 @@ class PronunciationAssessor:
     def _extract_word_details(self, result: speechsdk.SpeechRecognitionResult) -> List[Dict[str, Any]]:
         """Extract word-level pronunciation details."""
         try:
-            json_result = json.loads(
-                result.properties.get(
-                    speechsdk.PropertyId.SpeechServiceResponse_JsonResult,
-                    "{}",
-                )  # pyright: ignore[reportUnknownMemberType]  # pyright: ignore[reportUnknownArgumentType]
+            # When the real Speech SDK is not available in the test environment,
+            # fall back to using the well-known property name string.
+            property_key = (
+                getattr(speechsdk, "PropertyId").SpeechServiceResponse_JsonResult
+                if speechsdk and hasattr(speechsdk, "PropertyId")
+                else "SpeechServiceResponse_JsonResult"
             )
+            json_result = json.loads(result.properties.get(property_key, "{}"))
 
             words: List[Dict[str, Any]] = []
             if "NBest" in json_result and json_result["NBest"]:
